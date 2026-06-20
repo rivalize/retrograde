@@ -32,6 +32,26 @@ PostgreSQL 16 and Redis 7 back scan persistence and Bull queues.
 
 ## Documentation
 
+Start at the documentation hub: [docs/README.md](docs/README.md).
+
+- [Documentation hub](docs/README.md) — index of everything below
+- [Architecture overview + diagrams](docs/architecture/overview.md)
+- [Package reference](docs/architecture/packages.md)
+- [Getting started](docs/guides/getting-started.md)
+- [Local development](docs/guides/local-development.md)
+- [Running a scan](docs/guides/running-a-scan.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Tokenomics](docs/TOKENOMICS.md)
 - [Roadmap](docs/ROADMAP.md)
+
+## Documentation maintenance
+
+Documentation is part of the definition of done. Every push that changes behavior
+must review and update the affected docs in the same change, enforced by a
+version-controlled `pre-push` hook. Enable it once per clone:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+See [docs/guides/documentation-maintenance.md](docs/guides/documentation-maintenance.md).
