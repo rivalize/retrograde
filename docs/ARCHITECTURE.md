@@ -127,15 +127,32 @@ The vulnerability scanner owns security analysis and emits canonical `ScanResult
 
 The scanner must:
 
-- Run static EVM bytecode heuristics for dangerous opcodes, upgradeability markers, missing bytecode, and miner-influenced primitives.
-- Run read-only dynamic probes through `simulateTransaction()`.
+- Run opcode-aware static EVM bytecode heuristics for dangerous opcodes,
+  upgradeability markers, missing bytecode, and miner-influenced primitives,
+  skipping PUSH immediate data so data bytes are not mistaken for opcodes.
+- Run read-only dynamic probes through `simulateTransaction()`, supporting
+  `informationalOnly` probes whose outcomes are recorded without raising findings.
 - Normalize all findings to canonical `Vulnerability` records.
-- Normalize contract scan output to `ScanResult` with `targetType: "contract"` and `status: "vulnerable"` when findings are present.
+- Normalize contract scan output to `ScanResult` with `targetType: "contract"`,
+  `status: "vulnerable"` when findings are present, and `status: "down"` when the
+  address has no deployed bytecode.
 - Preserve analyzer evidence in `metadata` without changing the canonical result schema.
+
+## Untrusted Target Handling
+
+Scan targets are attacker-influenced, so adapters defend against SSRF and secret
+leakage:
+
+- Outbound scan URLs are validated and DNS-resolved against a
+  private/loopback/link-local/reserved address denylist before any request, and
+  HTTP redirects are never followed automatically.
+- Provider API keys and URL credentials are masked in logs and error messages.
+- `getProgramAccounts` requires explicit filters or a data slice to avoid
+  unbounded RPC scans.
 
 ## Persistence
 
-PostgreSQL is the durable store. Redis backs Bull queues. Phase 2 requires a `scan_results` table with JSONB fields for latency, vulnerabilities, and metadata.
+PostgreSQL is the durable store. Redis backs Bull queues. Phase 2 requires a `scan_results` table with JSONB fields for latency, vulnerabilities, and metadata. Results are written through `createScanResultRepository()` (idempotent on `id`), and migrations run inside transactions, are tracked in a `schema_migrations` table, and execute automatically only when the migration module is run directly.
 
 ## Smart Contracts
 

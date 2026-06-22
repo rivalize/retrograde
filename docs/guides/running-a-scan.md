@@ -8,7 +8,13 @@ queue. The canonical types referenced here live in
 
 - Redis running (`docker compose up -d redis`).
 - PostgreSQL running and migrated (`pnpm db:migrate`) if you persist results.
+  Migrations run inside transactions and are tracked in `schema_migrations`, so
+  re-running `pnpm db:migrate` only applies pending files.
 - EVM RPC reachable (public fallback works without keys).
+
+> Scan targets are treated as untrusted: outbound URLs are validated against an
+> SSRF denylist (private/loopback/reserved addresses) and redirects are not
+> followed.
 
 ## Endpoint scan
 
@@ -37,7 +43,9 @@ it reaches Redis, so invalid jobs fail fast.
 
 The `evmEndpointScan` worker consumes `scan:endpoint` jobs, calls the EVM adapter's
 `checkEndpoint()`, and normalizes the output with `buildEndpointScanResult()` into a
-`ScanResult` carrying `p50`/`p95`/`p99` latency.
+`ScanResult` carrying `p50`/`p95`/`p99` latency. Pass a `repository` (from
+`createScanResultRepository()`) to the processor options to persist each result to
+the `scan_results` table; persistence is idempotent on the result `id`.
 
 ```mermaid
 sequenceDiagram
@@ -45,10 +53,12 @@ sequenceDiagram
     participant Queue as Bull (Redis)
     participant Worker
     participant Adapter as EvmAdapter
+    participant DB as PostgreSQL
     App->>Queue: enqueueEndpointScan(...)
     Queue->>Worker: scan:endpoint
     Worker->>Adapter: checkEndpoint(url, samples)
     Adapter-->>Worker: EndpointHealth + latency
+    Worker->>DB: save(ScanResult) (optional)
     Worker-->>App: ScanResult
 ```
 
@@ -70,10 +80,11 @@ sequenceDiagram
 
 ## Contract vulnerability scan
 
-The vulnerability scanner reads bytecode through the EVM adapter, runs static
-heuristics and read-only dynamic probes, and emits a `ScanResult` with
-`targetType: "contract"` and `status: "vulnerable"` when findings exist. Analyzer
-evidence is preserved under `metadata`. See
+The vulnerability scanner reads bytecode through the EVM adapter, runs opcode-aware
+static heuristics and read-only dynamic probes, and emits a `ScanResult` with
+`targetType: "contract"`. Status is `vulnerable` when findings exist and `down`
+when the address has no deployed bytecode. Analyzer evidence is preserved under
+`metadata`. See
 [architecture/overview.md](../architecture/overview.md#contract-vulnerability-scan-flow)
 for the flow and
 [architecture/packages.md](../architecture/packages.md#retrogradevulnerability-scanner)
