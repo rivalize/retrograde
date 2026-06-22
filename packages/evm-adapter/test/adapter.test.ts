@@ -10,6 +10,10 @@ import type { RpcClient, RpcProvider } from "../src/types.js";
 
 const logger = pino({ level: "silent" });
 
+// Deterministic resolver returning a public IP so SSRF validation passes without
+// real DNS during tests.
+const publicResolver = async () => ["93.184.216.34"];
+
 function createClient(overrides: Partial<RpcClient>): RpcClient {
   return {
     async getBytecode() {
@@ -43,6 +47,7 @@ describe("EvmAdapter", () => {
       fetchFn,
       providers: [],
       logger,
+      resolveHostname: publicResolver,
     });
 
     const result = await adapter.scanEndpoint("https://api.example/scan", {
@@ -68,6 +73,7 @@ describe("EvmAdapter", () => {
       fetchFn,
       providers: [],
       logger,
+      resolveHostname: publicResolver,
     });
 
     const result = await adapter.scanEndpoint("https://api.example/scan", {
@@ -87,6 +93,7 @@ describe("EvmAdapter", () => {
       fetchFn,
       providers: [],
       logger,
+      resolveHostname: publicResolver,
     });
 
     const result = await adapter.scanEndpoint("https://api.example/scan", {
@@ -106,6 +113,7 @@ describe("EvmAdapter", () => {
       fetchFn,
       providers: [],
       logger,
+      resolveHostname: publicResolver,
     });
 
     const health = await adapter.checkEndpoint("https://api.example/scan");
