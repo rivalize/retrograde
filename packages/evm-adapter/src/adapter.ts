@@ -8,6 +8,11 @@ import {
 import { withProviderFailover } from "./failover.js";
 import { calculateLatencyDistribution } from "./latency.js";
 import { createRpcProviders } from "./providers.js";
+import {
+  assertSafeScanUrl,
+  defaultHostnameResolver,
+  type HostnameResolver,
+} from "./ssrf.js";
 import type {
   EndpointHealth,
   EndpointScanResult,
@@ -28,6 +33,7 @@ export interface EvmAdapterOptions {
   providers?: RpcProvider[];
   fetchFn?: typeof fetch;
   logger?: Logger;
+  resolveHostname?: HostnameResolver;
 }
 
 export class EvmAdapter {
@@ -35,6 +41,7 @@ export class EvmAdapter {
   private readonly providers: readonly RpcProvider[];
   private readonly fetchFn: typeof fetch;
   private readonly logger: Logger;
+  private readonly resolveHostname: HostnameResolver;
 
   /**
    * Creates an EVM adapter for a supported chain.
@@ -46,6 +53,7 @@ export class EvmAdapter {
     this.chain = options.chain;
     this.providers = options.providers ?? createRpcProviders(options.chain);
     this.fetchFn = options.fetchFn ?? fetch;
+    this.resolveHostname = options.resolveHostname ?? defaultHostnameResolver;
     this.logger =
       options.logger ??
       pino({
@@ -80,7 +88,9 @@ export class EvmAdapter {
     url: string,
     options: EndpointScanOptions = {},
   ): Promise<EndpointScanResult> {
-    const parsedUrl = new URL(url).toString();
+    const parsedUrl = await assertSafeScanUrl(url, {
+      resolver: this.resolveHostname,
+    });
     const samples = Math.max(1, Math.min(options.samples ?? 5, 25));
     const timeoutMs = options.timeoutMs ?? 5_000;
     const results: EndpointHealth[] = [];
@@ -200,6 +210,7 @@ export class EvmAdapter {
       const response = await this.fetchFn(url, {
         method: "GET",
         signal: controller.signal,
+        redirect: "manual",
         headers: {
           accept: "application/json,text/plain,*/*",
         },
@@ -262,7 +273,15 @@ export function createEvmAdapter(options: EvmAdapterOptions): EvmAdapter {
 function endpointStatusFromHttpStatus(
   statusCode: number,
 ): EndpointHealth["status"] {
-  if (statusCode >= 500) {
+  // x402 "Payment Required" endpoints are healthy: the endpoint is up and
+  // correctly signalling that payment is needed.
+  if (statusCode === 402) {
+    return "healthy";
+  }
+
+  // Any 4xx or 5xx response means the endpoint answered but is not serving
+  // normally; treat it as degraded rather than fully healthy.
+  if (statusCode >= 400) {
     return "degraded";
   }
 

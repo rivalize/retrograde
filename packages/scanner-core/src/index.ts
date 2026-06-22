@@ -1,3 +1,4 @@
+export * from "./db/scanResultRepository.js";
 export * from "./jobs.js";
 export * from "./logger.js";
 export * from "./queue.js";

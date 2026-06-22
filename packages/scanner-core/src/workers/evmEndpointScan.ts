@@ -7,10 +7,13 @@ import {
   type ScanEndpointJob,
   type ScanJob,
 } from "../jobs.js";
+import type { ScanResultRepository } from "../db/scanResultRepository.js";
 import type { ScanResult, ScanStatus } from "../schemas.js";
 
 export interface EvmEndpointScanProcessorOptions {
   adapterFactory?: typeof createEvmAdapter;
+  /** Optional repository used to persist the produced scan result. */
+  repository?: ScanResultRepository;
 }
 
 /**
@@ -32,7 +35,7 @@ export async function processEvmEndpointScan(
   });
   const status: ScanStatus = scan.health.status;
 
-  return buildEndpointScanResult({
+  const result = buildEndpointScanResult({
     chain: payload.chain,
     url: payload.url,
     status,
@@ -45,6 +48,12 @@ export async function processEvmEndpointScan(
       sampleCount: scan.samples.length,
     },
   });
+
+  if (options.repository) {
+    await options.repository.save(result);
+  }
+
+  return result;
 }
 
 /**

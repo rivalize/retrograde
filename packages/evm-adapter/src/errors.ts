@@ -1,16 +1,18 @@
+import { redactSecrets } from "./redact.js";
+
 /**
- * Converts an unknown thrown value into a durable error message.
+ * Converts an unknown thrown value into a durable, secret-redacted error message.
  *
  * @param error - Unknown error value.
- * @returns Human-readable error message.
+ * @returns Human-readable error message with provider secrets removed.
  */
 export function toErrorMessage(error: unknown): string {
   if (error instanceof Error) {
-    return error.message;
+    return redactSecrets(error.message);
   }
 
   if (typeof error === "string") {
-    return error;
+    return redactSecrets(error);
   }
 
   return "Unknown error";

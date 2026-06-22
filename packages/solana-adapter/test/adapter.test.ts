@@ -16,6 +16,7 @@ import type {
 } from "../src/types.js";
 
 const logger = pino({ level: "silent" });
+const publicResolver = async () => ["93.184.216.34"];
 const ACCOUNT = new PublicKey("So11111111111111111111111111111111111111112");
 const PROGRAM = new PublicKey("11111111111111111111111111111111");
 
@@ -81,6 +82,7 @@ describe("SolanaAdapter", () => {
       providers: [],
       fetchFn,
       logger,
+      urlResolver: publicResolver,
     });
 
     const health = await adapter.checkEndpoint("https://rpc.example");
@@ -98,6 +100,7 @@ describe("SolanaAdapter", () => {
       providers: [],
       fetchFn,
       logger,
+      urlResolver: publicResolver,
     });
 
     const health = await adapter.checkEndpoint("https://rpc.example");
@@ -143,7 +146,9 @@ describe("SolanaAdapter", () => {
       logger,
     });
 
-    const accounts = await adapter.getProgramAccounts(PROGRAM.toBase58());
+    const accounts = await adapter.getProgramAccounts(PROGRAM.toBase58(), {
+      filters: [{ dataSize: 7 }],
+    });
 
     expect(accounts).toHaveLength(1);
     expect(accounts[0]?.account.dataBase64).toBe(

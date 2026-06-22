@@ -1,6 +1,10 @@
 import pino, { type Logger } from "pino";
 import { PublicKey } from "@solana/web3.js";
-import { InvalidPublicKeyError, toErrorMessage } from "./errors.js";
+import {
+  InvalidPublicKeyError,
+  UnconstrainedProgramAccountsError,
+  toErrorMessage,
+} from "./errors.js";
 import { withSolanaProviderFailover } from "./failover.js";
 import {
   createSolanaRpcProviders,
@@ -13,6 +17,7 @@ import {
   SolanaAccountInfoSchema,
 } from "./schemas.js";
 import { subscribeYellowstoneAccountUpdates } from "./yellowstone.js";
+import { assertSafeScanUrl, type HostnameResolver } from "./ssrf.js";
 import type {
   AccountUpdate,
   EndpointHealth,
@@ -24,6 +29,7 @@ import type {
   YellowstoneClient,
   YellowstoneConfig,
 } from "./types.js";
+import type { GetProgramAccountsConfig } from "@solana/web3.js";
 
 export interface SolanaAdapterOptions {
   providers?: SolanaRpcProvider[];
@@ -31,6 +37,7 @@ export interface SolanaAdapterOptions {
   logger?: Logger;
   yellowstoneConfig?: YellowstoneConfig;
   yellowstoneClientFactory?: (config: YellowstoneConfig) => YellowstoneClient;
+  urlResolver?: HostnameResolver;
 }
 
 export class SolanaAdapter {
@@ -41,6 +48,7 @@ export class SolanaAdapter {
   private readonly yellowstoneClientFactory: (
     config: YellowstoneConfig,
   ) => YellowstoneClient;
+  private readonly urlResolver: HostnameResolver | undefined;
 
   /**
    * Creates a Solana adapter with JSON-RPC failover and optional Yellowstone support.
@@ -61,6 +69,7 @@ export class SolanaAdapter {
       options.yellowstoneConfig ?? createYellowstoneConfig();
     this.yellowstoneClientFactory =
       options.yellowstoneClientFactory ?? createYellowstoneClient;
+    this.urlResolver = options.urlResolver;
   }
 
   /**
@@ -70,12 +79,28 @@ export class SolanaAdapter {
    * @returns Endpoint health and observed latency.
    */
   async checkEndpoint(url: string): Promise<EndpointHealth> {
-    const parsedUrl = new URL(url).toString();
+    let parsedUrl: string;
+    try {
+      parsedUrl = await assertSafeScanUrl(
+        url,
+        this.urlResolver ? { resolver: this.urlResolver } : {},
+      );
+    } catch (error) {
+      return {
+        url,
+        status: "down",
+        latencyMs: 0,
+        checkedAt: new Date(),
+        error: toErrorMessage(error),
+      };
+    }
+
     const startedAt = performance.now();
 
     try {
       const response = await this.fetchFn(parsedUrl, {
         method: "GET",
+        redirect: "manual",
         headers: {
           accept: "application/json,text/plain,*/*",
         },
@@ -126,17 +151,27 @@ export class SolanaAdapter {
   /**
    * Reads Solana program accounts and normalizes account data.
    *
+   * A non-empty `filters` or `dataSlice` config is required: an unfiltered
+   * `getProgramAccounts` is an unbounded, expensive call that most providers
+   * reject and that can be abused for cost/DoS amplification.
+   *
    * @param programId - Program public key.
+   * @param config - Program account query config; must constrain results.
    * @returns Normalized program account records.
    */
-  async getProgramAccounts(programId: string): Promise<ProgramAccount[]> {
+  async getProgramAccounts(
+    programId: string,
+    config: GetProgramAccountsConfig,
+  ): Promise<ProgramAccount[]> {
     const publicKey = this.parsePublicKey(programId);
+    assertConstrainedProgramAccountsConfig(config);
     const accounts = await withSolanaProviderFailover(
       this.providers,
       "getProgramAccounts",
       async (provider) =>
         provider.connection.getProgramAccounts(publicKey, {
           commitment: "confirmed",
+          ...config,
         }),
       { logger: this.logger },
     );
@@ -288,4 +323,16 @@ function endpointStatusFromHttpStatus(
   }
 
   return "healthy";
+}
+
+function assertConstrainedProgramAccountsConfig(
+  config: GetProgramAccountsConfig,
+): void {
+  const hasFilters =
+    Array.isArray(config.filters) && config.filters.length > 0;
+  const hasDataSlice = config.dataSlice !== undefined;
+
+  if (!hasFilters && !hasDataSlice) {
+    throw new UnconstrainedProgramAccountsError();
+  }
 }
