@@ -1,16 +1,18 @@
+import { redactSecrets } from "./redact.js";
+
 /**
- * Converts an unknown thrown value into a durable error message.
+ * Converts an unknown thrown value into a durable, secret-redacted error message.
  *
  * @param error - Unknown error value.
- * @returns Human-readable error message.
+ * @returns Human-readable error message with provider secrets masked.
  */
 export function toErrorMessage(error: unknown): string {
   if (error instanceof Error) {
-    return error.message;
+    return redactSecrets(error.message);
   }
 
   if (typeof error === "string") {
-    return error;
+    return redactSecrets(error);
   }
 
   return "Unknown error";
@@ -57,5 +59,19 @@ export class YellowstoneUnavailableError extends Error {
       "Yellowstone Geyser subscription requires HELIUS_GEYSER_URL and HELIUS_API_KEY.",
     );
     this.name = "YellowstoneUnavailableError";
+  }
+}
+
+export class UnconstrainedProgramAccountsError extends Error {
+  /**
+   * Creates an error for an unconstrained getProgramAccounts request.
+   *
+   * @returns Unconstrained program accounts error instance.
+   */
+  constructor() {
+    super(
+      "getProgramAccounts requires a non-empty filters array or a dataSlice to bound the result set.",
+    );
+    this.name = "UnconstrainedProgramAccountsError";
   }
 }
